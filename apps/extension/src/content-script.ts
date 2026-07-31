@@ -249,6 +249,7 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
       if (label) label.textContent = message.label;
       if (pauseButton) pauseButton.textContent = controls.action === "resume" ? "Resume" : "Pause";
       resetSnapshotControl();
+      sendResponse({ ready: true });
       return false;
     }
     if (message?.type === "DEACTIVATE") {
