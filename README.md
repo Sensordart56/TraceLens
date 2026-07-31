@@ -12,14 +12,28 @@ continuous video are collected.
 ## What the MVP demonstrates
 
 - Manifest V3 extension with explicit Start, Pause, Resume, Snapshot, and Stop.
+- An in-page Snapshot control beside Pause and Stop while a session is active.
 - A persistent `REC` badge and in-page monitoring indicator.
 - Page views, generic link/button clicks, scroll milestones, and tab visibility.
 - Event-driven screenshots with a sensitive capture guard and strict throttling.
 - Loopback-only Express API and SQLite persistence, including screenshot BLOBs.
-- Local CLIP zero-shot visual classification with top-three relative matches.
+- Local CLIP fixed-label visual classification with top-three relative matches,
+  using `Xenova/clip-vit-base-patch32`.
 - Extension dashboard with deterministic recap, timeline, images, AI status,
   retry, per-session deletion, and delete-all.
 - A deterministic local demo site that avoids personal browsing data.
+
+## Genuine local demo
+
+![TraceLens recording the deterministic Research page with Snapshot, Pause, and Stop controls](docs/assets/recording-controls.png)
+
+*The unpacked extension recording the privacy-safe Research page. Snapshot uses
+the same guarded capture pipeline as automatic captures.*
+
+![TraceLens dashboard showing the recorded timeline and local CLIP visual matches](docs/assets/dashboard-analysis.png)
+
+*The completed local session with its deterministic recap, stored screenshot,
+and fixed-label CLIP results. No mock data or cloud AI service is used.*
 
 ## Prerequisites
 
@@ -47,11 +61,12 @@ and the dashboard still work, while captures clearly show analysis as unavailabl
 
 Load the extension:
 
-1. Open `chrome://extensions`.
-2. Enable **Developer mode**.
+1. In Chrome, enter `chrome://extensions` in the address bar.
+2. Turn on **Developer mode** in the top-right corner.
 3. Choose **Load unpacked**.
-4. Select `apps/extension/dist` inside this repository.
-5. Pin TraceLens so its recording badge stays visible.
+4. Select the `apps/extension/dist` folder inside this repository.
+5. Pin TraceLens from Chrome's Extensions menu so its recording badge remains
+   visible.
 
 The server is available only at `http://127.0.0.1:4318`. Runtime data is stored
 in `.trace-lens/tracelens.sqlite` and is excluded from Git.
@@ -60,12 +75,21 @@ in `.trace-lens/tracelens.sqlite` and is excluded from Git.
 
 1. Open `http://127.0.0.1:4318/demo/`.
 2. Open TraceLens, read the disclosure, and choose **Start on this tab**.
-3. Visit **Research**, scroll beyond 50%, then follow the link to **Shop**.
-4. Click a safe “Save for later” demo button, then visit **Media**.
-5. Open TraceLens and choose **Stop session**.
-6. Choose **Open dashboard** to inspect screenshots, sanitized events, local
-   visual matches, and the deterministic recap.
-7. Delete the session to demonstrate local data control.
+3. Visit **Research**, scroll beyond 50%, and use the top-right **Snapshot**
+   button.
+4. Visit **Shop**, click a safe “Save for later” button, and take another
+   in-page snapshot.
+5. Visit **Media** and take a third in-page snapshot.
+6. Choose **Stop** in the top-right controls.
+7. Reopen TraceLens and choose **Open dashboard**.
+8. Show the sanitized events, screenshots, local visual classifications, and
+   deterministic recap.
+9. Delete the session to demonstrate local data control.
+
+Automatic captures are intentionally limited to one per ten seconds. The
+in-page Snapshot button uses the same safety pipeline but bypasses that automatic
+timer, making the reviewer demonstration predictable. The popup's **Take
+snapshot** button remains available as a fallback.
 
 The demo pages make no external requests and contain no forms or user data. A
 more detailed checklist is in [docs/reviewer-demo.md](docs/reviewer-demo.md).

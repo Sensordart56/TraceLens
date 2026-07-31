@@ -16,15 +16,24 @@ grants only the exact loopback host used by the server.
 ## Two-minute product flow
 
 1. Open `http://127.0.0.1:4318/demo/`.
-2. Click TraceLens and review the disclosure. Start on this tab.
-3. Confirm the red `REC` badge and in-page indicator.
-4. Open Research, scroll beyond 50%, and follow its Shop link.
-5. Click one “Save for later” button, then visit Media.
-6. Stop the session from the popup or indicator.
-7. Open the dashboard and select the new session.
-8. Point out the origin/route-shape timeline, screenshot cards, model identifier,
-   relative visual matches, and deterministic recap.
-9. Delete the session and confirm it disappears.
+2. Open TraceLens, review the disclosure, and choose **Start on this tab**.
+3. Visit **Research** and scroll beyond 50%.
+4. Use **Snapshot** in the top-right recording indicator.
+5. Visit **Shop**, click one “Save for later” button, and take another in-page
+   snapshot.
+6. Visit **Media** and take a third in-page snapshot.
+7. Choose **Stop** in the top-right recording indicator.
+8. Reopen TraceLens, choose **Open dashboard**, and select the new session.
+9. Show the origin/route-shape events, screenshot cards, local CLIP visual
+   classifications, and deterministic recap.
+10. Delete the session and confirm it disappears.
+
+Automatic page-ready and meaningful-click captures are throttled to one per ten
+seconds. In-page Snapshot requests bypass only that timer; they still require the
+selected tab to be active, pass the sensitive capture guard, remain below the
+session limit, and reach the local API. This makes the demonstration predictable
+without weakening its privacy checks. The popup's **Take snapshot** action is a
+fallback.
 
 ## Privacy checks
 
