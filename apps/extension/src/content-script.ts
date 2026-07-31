@@ -39,7 +39,7 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
   let snapshotBusy = false;
   let snapshotResetTimer: number | undefined;
   let overlayPosition: OverlayPosition | null = null;
-  let resizeQueued = false;
+  let clampQueued = false;
   let dragState: { pointerId: number; pointerX: number; pointerY: number; overlayX: number; overlayY: number } | null = null;
   const bar = shadow.querySelector<HTMLDivElement>(".bar");
   const dragHandle = shadow.querySelector<HTMLDivElement>("#drag-handle");
@@ -73,12 +73,27 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
     if (persist) void send({ type: "OVERLAY_POSITION", position: next });
   };
 
+  const queueOverlayClamp = () => {
+    if (!overlayPosition || clampQueued || !root.isConnected) return;
+    clampQueued = true;
+    window.queueMicrotask(() => {
+      clampQueued = false;
+      if (!overlayPosition) return;
+      const previous = overlayPosition;
+      placeOverlay(previous, false);
+      if (overlayPosition && (overlayPosition.x !== previous.x || overlayPosition.y !== previous.y)) {
+        void send({ type: "OVERLAY_POSITION", position: overlayPosition });
+      }
+    });
+  };
+
   const resetSnapshotControl = () => {
     snapshotBusy = false;
     if (!snapshotButton) return;
     snapshotButton.textContent = "Snapshot";
     snapshotButton.title = active ? "Save the current visible tab viewport." : "Resume recording to take a snapshot.";
     snapshotButton.disabled = !active;
+    queueOverlayClamp();
   };
 
   const showSnapshotState = (label: string, title: string) => {
@@ -86,6 +101,7 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
     snapshotButton.textContent = label;
     snapshotButton.title = title;
     snapshotButton.disabled = true;
+    queueOverlayClamp();
     window.clearTimeout(snapshotResetTimer);
     snapshotResetTimer = window.setTimeout(resetSnapshotControl, 1_200);
   };
@@ -119,6 +135,7 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
     snapshotButton.textContent = "Saving…";
     snapshotButton.title = "Saving the visible viewport locally.";
     snapshotButton.disabled = true;
+    queueOverlayClamp();
     void send({ type: "CAPTURE_REQUEST", trigger: "manual", url: location.href }).then((reply) => {
       if (!reply?.ok || !reply.captureResult) {
         showSnapshotState("Failed", reply?.error ?? "Snapshot request failed.");
@@ -166,19 +183,7 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
   dragHandle?.addEventListener("pointerup", finishDrag);
   dragHandle?.addEventListener("pointercancel", finishDrag);
 
-  window.addEventListener("resize", () => {
-    if (!overlayPosition || resizeQueued || !root.isConnected) return;
-    resizeQueued = true;
-    window.queueMicrotask(() => {
-      resizeQueued = false;
-      if (!overlayPosition) return;
-      const previous = overlayPosition;
-      placeOverlay(previous, false);
-      if (overlayPosition && (overlayPosition.x !== previous.x || overlayPosition.y !== previous.y)) {
-        void send({ type: "OVERLAY_POSITION", position: overlayPosition });
-      }
-    });
-  });
+  window.addEventListener("resize", queueOverlayClamp);
 
   const milestones = new Set<number>();
 
