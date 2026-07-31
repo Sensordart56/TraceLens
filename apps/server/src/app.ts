@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import express, { type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import {
@@ -19,6 +20,8 @@ const upload = multer({
 export function createApp(store: TraceLensStore, analysis?: AnalysisService) {
   const app = express();
   app.disable("x-powered-by");
+  app.use("/demo", express.static(resolve(import.meta.dirname, "../public/demo"), { extensions: ["html"] }));
+  app.get("/", (_request, response) => response.redirect("/demo/"));
   app.use(express.json({ limit: "64kb", type: "application/json" }));
   app.use((request, response, next) => {
     const origin = request.get("origin");

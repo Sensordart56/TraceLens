@@ -60,4 +60,9 @@ describe("TraceLens API", () => {
       .expect(400);
     expect(store.getSession(session.id)?.eventCount).toBe(0);
   });
+
+  it("serves the deterministic reviewer demo", async () => {
+    const response = await request(createApp(store)).get("/demo/").expect(200);
+    expect(response.text).toContain("Safe reviewer workspace");
+  });
 });
