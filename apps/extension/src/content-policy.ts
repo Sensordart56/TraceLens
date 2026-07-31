@@ -1,4 +1,4 @@
-import type { CaptureResult } from "./messages";
+import type { CaptureResult, MonitoringMode } from "./messages";
 
 export interface SnapshotFeedback {
   label: "Saved" | "Skipped";
@@ -17,6 +17,12 @@ const skipDescriptions: Record<Extract<CaptureResult, { status: "skipped" }>['re
 
 export function eventCameFromOverlay(path: EventTarget[], overlayRoot: EventTarget): boolean {
   return path.includes(overlayRoot);
+}
+
+export function overlayControlStateForMode(mode: MonitoringMode): { action: "pause" | "resume"; snapshotEnabled: boolean } {
+  return mode === "recording"
+    ? { action: "pause", snapshotEnabled: true }
+    : { action: "resume", snapshotEnabled: false };
 }
 
 export function snapshotFeedback(result: CaptureResult): SnapshotFeedback {

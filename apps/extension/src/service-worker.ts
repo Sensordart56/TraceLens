@@ -2,7 +2,7 @@ import { sanitizePageUrl } from "@tracelens/contracts";
 import type { ActivityEventInput, CaptureMetadata, SessionSummary } from "@tracelens/contracts";
 import { captureDataUrlToBlob } from "./capture-data";
 import type { CaptureResult, CaptureSkipReason, ExtensionMessage, MonitoringState, PopupStatus } from "./messages";
-import { automaticCaptureBlockReason, isMessageFromMonitoredTab, manualCaptureBlockReason } from "./policy";
+import { automaticCaptureBlockReason, isMessageFromMonitoredTab, manualCaptureBlockReason, stateWithOverlayPosition } from "./policy";
 
 const API_BASE = "http://127.0.0.1:4318/api";
 const STORAGE_KEY = "monitoringState";
@@ -14,6 +14,7 @@ const IDLE_STATE: MonitoringState = {
   origin: null,
   captureCount: 0,
   lastCaptureAt: 0,
+  overlayPosition: null,
 };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -34,7 +35,8 @@ async function backendReady(): Promise<boolean> {
 
 async function getState(): Promise<MonitoringState> {
   const stored = await chrome.storage.session.get(STORAGE_KEY);
-  return (stored[STORAGE_KEY] as MonitoringState | undefined) ?? { ...IDLE_STATE };
+  const state = stored[STORAGE_KEY] as MonitoringState | undefined;
+  return state ? { ...IDLE_STATE, ...state, overlayPosition: state.overlayPosition ?? null } : { ...IDLE_STATE };
 }
 
 async function setState(state: MonitoringState): Promise<void> {
@@ -85,7 +87,7 @@ async function markPausedForBackend(state: MonitoringState): Promise<void> {
   await setState(next);
   await setBadge(next);
   if (next.tabId !== null) {
-    await chrome.tabs.sendMessage(next.tabId, { type: "SET_STATUS", label: "TraceLens paused: backend offline", paused: true }).catch(() => undefined);
+    await chrome.tabs.sendMessage(next.tabId, { type: "SET_STATUS", label: "TraceLens paused: backend offline", mode: next.mode }).catch(() => undefined);
   }
 }
 
@@ -172,6 +174,7 @@ async function start(message: Extract<ExtensionMessage, { type: "START" }>): Pro
     origin: page.origin,
     captureCount: 0,
     lastCaptureAt: 0,
+    overlayPosition: null,
   };
   await setState(state);
   await setBadge(state);
@@ -197,7 +200,7 @@ async function pause(rawUrl?: string): Promise<void> {
   const next = { ...state, mode: "paused_user" as const };
   await setState(next);
   await setBadge(next);
-  if (next.tabId !== null) await chrome.tabs.sendMessage(next.tabId, { type: "SET_STATUS", label: "TraceLens paused", paused: true }).catch(() => undefined);
+  if (next.tabId !== null) await chrome.tabs.sendMessage(next.tabId, { type: "SET_STATUS", label: "TraceLens paused", mode: next.mode }).catch(() => undefined);
 }
 
 async function resume(message: Extract<ExtensionMessage, { type: "RESUME" }>): Promise<void> {
@@ -218,7 +221,7 @@ async function resume(message: Extract<ExtensionMessage, { type: "RESUME" }>): P
   }
   await postEvent(next, { kind: "monitoring_resumed", page, metadata: { reason: state.mode === "paused_permission" ? "permission" : "user" } });
   await setBadge(next);
-  await chrome.tabs.sendMessage(message.tabId, { type: "SET_STATUS", label: "TraceLens recording", paused: false }).catch(() => undefined);
+  await chrome.tabs.sendMessage(message.tabId, { type: "SET_STATUS", label: "TraceLens recording", mode: next.mode }).catch(() => undefined);
 }
 
 async function stop(status: "completed" | "interrupted" = "completed"): Promise<void> {
@@ -261,9 +264,20 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
     case "RESUME":
       await resume(message);
       return response();
+    case "RESUME_FROM_OVERLAY": {
+      if (sender.tab?.id === undefined || sender.tab.windowId === undefined) throw new Error("Resume is available only from the monitored tab.");
+      await resume({ type: "RESUME", tabId: sender.tab.id, windowId: sender.tab.windowId, url: message.url });
+      return response();
+    }
     case "STOP":
       await stop();
       return response();
+    case "OVERLAY_POSITION": {
+      const state = await getState();
+      const next = stateWithOverlayPosition(state, sender.tab?.id, message.position);
+      if (next !== state) await setState(next);
+      return response();
+    }
     case "MANUAL_CAPTURE": {
       const state = await getState();
       return response(await capture(state, message.url, "manual"));
