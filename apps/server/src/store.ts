@@ -151,6 +151,31 @@ export class TraceLensStore {
     return { bytes: Buffer.from(row.image_blob as Uint8Array), mimeType: String(row.mime_type) };
   }
 
+  getPendingCaptureIds(): string[] {
+    const rows = this.database
+      .prepare("SELECT id FROM captures WHERE analysis_status IN ('queued', 'processing') ORDER BY recorded_at")
+      .all() as Row[];
+    return rows.map((row) => String(row.id));
+  }
+
+  queueCaptureAnalysis(id: string): boolean {
+    return this.database
+      .prepare("UPDATE captures SET analysis_status = 'queued', error = NULL WHERE id = ?")
+      .run(id).changes === 1;
+  }
+
+  updateCaptureAnalysis(
+    id: string,
+    status: AnalysisStatus,
+    labels: VisualLabel[] = [],
+    modelId: string | null = null,
+    error: string | null = null,
+  ): boolean {
+    return this.database
+      .prepare("UPDATE captures SET analysis_status = ?, labels_json = ?, model_id = ?, error = ? WHERE id = ?")
+      .run(status, JSON.stringify(labels), modelId, error?.slice(0, 240) ?? null, id).changes === 1;
+  }
+
   deleteSession(id: string): boolean {
     return this.database.prepare("DELETE FROM sessions WHERE id = ?").run(id).changes === 1;
   }
