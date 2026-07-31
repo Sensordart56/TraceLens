@@ -1,5 +1,6 @@
 import { sanitizePageUrl } from "@tracelens/contracts";
 import type { ActivityEventInput, CaptureMetadata, SessionSummary } from "@tracelens/contracts";
+import { captureDataUrlToBlob } from "./capture-data";
 import type { CaptureResult, CaptureSkipReason, ExtensionMessage, MonitoringState, PopupStatus } from "./messages";
 import { automaticCaptureBlockReason, isMessageFromMonitoredTab, manualCaptureBlockReason } from "./policy";
 
@@ -134,7 +135,7 @@ async function capture(state: MonitoringState, rawUrl: string, trigger: CaptureM
 
   try {
     const dataUrl = await chrome.tabs.captureVisibleTab(state.windowId, { format: "jpeg", quality: 80 });
-    const image = await (await fetch(dataUrl)).blob();
+    const image = captureDataUrlToBlob(dataUrl);
     const form = new FormData();
     form.append("metadata", JSON.stringify({ page, trigger } satisfies CaptureMetadata));
     form.append("image", image, "capture.jpg");
