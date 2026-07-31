@@ -1,7 +1,8 @@
 import { sanitizePageUrl } from "@tracelens/contracts";
 import type { ActivityEventInput, CaptureMetadata, SessionSummary } from "@tracelens/contracts";
-import type { ExtensionMessage, MonitoringState, PopupStatus } from "./messages";
-import { automaticCaptureBlockReason, isMessageFromMonitoredTab, MAX_CAPTURES_PER_SESSION } from "./policy";
+import { captureDataUrlToBlob } from "./capture-data";
+import type { CaptureResult, CaptureSkipReason, ExtensionMessage, MonitoringState, PopupStatus } from "./messages";
+import { automaticCaptureBlockReason, isMessageFromMonitoredTab, manualCaptureBlockReason } from "./policy";
 
 const API_BASE = "http://127.0.0.1:4318/api";
 const STORAGE_KEY = "monitoringState";
@@ -88,31 +89,36 @@ async function markPausedForBackend(state: MonitoringState): Promise<void> {
   }
 }
 
-async function recordSkip(state: MonitoringState, url: string, reason: "sensitive_page" | "inactive_tab" | "unsupported_page" | "capture_failed"): Promise<void> {
+type RecordedSkipReason = Exclude<CaptureSkipReason, "not_recording">;
+
+async function recordSkip(state: MonitoringState, url: string, reason: RecordedSkipReason): Promise<void> {
   const page = sanitizePageUrl(url);
   if (page) await postEvent(state, { kind: "capture_skipped", page, metadata: { reason } });
 }
 
-async function capture(state: MonitoringState, rawUrl: string, trigger: CaptureMetadata["trigger"]): Promise<void> {
-  if (state.mode !== "recording" || state.tabId === null || state.windowId === null || !state.sessionId) return;
+async function capture(state: MonitoringState, rawUrl: string, trigger: CaptureMetadata["trigger"]): Promise<CaptureResult> {
+  if (state.mode !== "recording" || state.tabId === null || state.windowId === null || !state.sessionId) {
+    return { status: "skipped", reason: "not_recording" };
+  }
   const page = sanitizePageUrl(rawUrl);
   if (!page) {
     await recordSkip(state, rawUrl, "unsupported_page");
-    return;
+    return { status: "skipped", reason: "unsupported_page" };
   }
 
   const now = Date.now();
-  if (trigger !== "manual") {
-    const blocked = automaticCaptureBlockReason(state, now);
-    if (blocked) return;
-  } else if (state.captureCount >= MAX_CAPTURES_PER_SESSION) {
-    return;
+  const blocked = trigger === "manual"
+    ? manualCaptureBlockReason(state)
+    : automaticCaptureBlockReason(state, now);
+  if (blocked) {
+    if (trigger === "manual") await recordSkip(state, rawUrl, blocked);
+    return { status: "skipped", reason: blocked };
   }
 
   const [activeTab] = await chrome.tabs.query({ active: true, windowId: state.windowId });
   if (activeTab?.id !== state.tabId) {
     await recordSkip(state, rawUrl, "inactive_tab");
-    return;
+    return { status: "skipped", reason: "inactive_tab" };
   }
 
   let safety: { safe: boolean };
@@ -120,16 +126,16 @@ async function capture(state: MonitoringState, rawUrl: string, trigger: CaptureM
     safety = (await chrome.tabs.sendMessage(state.tabId, { type: "SENSITIVE_CHECK" })) as { safe: boolean };
   } catch {
     await recordSkip(state, rawUrl, "capture_failed");
-    return;
+    return { status: "skipped", reason: "capture_failed" };
   }
   if (!safety.safe) {
     await recordSkip(state, rawUrl, "sensitive_page");
-    return;
+    return { status: "skipped", reason: "sensitive_page" };
   }
 
   try {
     const dataUrl = await chrome.tabs.captureVisibleTab(state.windowId, { format: "jpeg", quality: 80 });
-    const image = await (await fetch(dataUrl)).blob();
+    const image = captureDataUrlToBlob(dataUrl);
     const form = new FormData();
     form.append("metadata", JSON.stringify({ page, trigger } satisfies CaptureMetadata));
     form.append("image", image, "capture.jpg");
@@ -138,9 +144,11 @@ async function capture(state: MonitoringState, rawUrl: string, trigger: CaptureM
     if (current.sessionId === state.sessionId) {
       await setState({ ...current, captureCount: current.captureCount + 1, lastCaptureAt: now });
     }
+    return { status: "captured" };
   } catch {
     await recordSkip(state, rawUrl, "capture_failed");
     if (!(await backendReady())) await markPausedForBackend(await getState());
+    return { status: "skipped", reason: "capture_failed" };
   }
 }
 
@@ -231,57 +239,65 @@ async function status(): Promise<PopupStatus> {
   return { monitoring: await getState(), backend: (await backendReady()) ? "ready" : "offline" };
 }
 
-async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.MessageSender): Promise<PopupStatus> {
+interface HandleMessageResult {
+  status: PopupStatus;
+  captureResult?: CaptureResult;
+}
+
+async function response(captureResult?: CaptureResult): Promise<HandleMessageResult> {
+  return { status: await status(), ...(captureResult ? { captureResult } : {}) };
+}
+
+async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.MessageSender): Promise<HandleMessageResult> {
   switch (message.type) {
     case "GET_STATUS":
-      return status();
+      return response();
     case "START":
       await start(message);
-      return status();
+      return response();
     case "PAUSE":
       await pause(message.url);
-      return status();
+      return response();
     case "RESUME":
       await resume(message);
-      return status();
+      return response();
     case "STOP":
       await stop();
-      return status();
+      return response();
     case "MANUAL_CAPTURE": {
       const state = await getState();
-      await capture(state, message.url, "manual");
-      return status();
+      return response(await capture(state, message.url, "manual"));
     }
     case "CAPTURE_REQUEST": {
       const state = await getState();
       if (state.mode === "recording" && isMessageFromMonitoredTab(state, sender.tab?.id)) {
-        await capture(state, message.url, message.trigger);
+        return response(await capture(state, message.url, message.trigger));
       }
-      return status();
+      return response({ status: "skipped", reason: state.mode === "recording" ? "inactive_tab" : "not_recording" });
     }
     case "CONTENT_READY": {
       const state = await getState();
-      if (state.mode !== "recording" || !isMessageFromMonitoredTab(state, sender.tab?.id)) return status();
+      if (state.mode !== "recording" || !isMessageFromMonitoredTab(state, sender.tab?.id)) return response();
       const page = sanitizePageUrl(message.url);
       if (page) {
         if (!(await postEvent(state, { kind: "page_view", page, metadata: {} }))) await markPausedForBackend(state);
         else await capture(state, message.url, state.captureCount === 0 ? "session_start" : "page_view");
       }
-      return status();
+      return response();
     }
     case "ACTIVITY": {
       const state = await getState();
-      if (state.mode !== "recording" || !isMessageFromMonitoredTab(state, sender.tab?.id)) return status();
+      if (state.mode !== "recording" || !isMessageFromMonitoredTab(state, sender.tab?.id)) return response();
       const event = eventFor(message);
       if (event && !(await postEvent(state, event))) await markPausedForBackend(state);
-      return status();
+      return response();
     }
   }
 }
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
   handleMessage(message, sender)
-    .then((result) => sendResponse({ ok: true, status: result }))
+    .then((result) => sendResponse({ ok: true, ...result }))
     .catch((error: unknown) => sendResponse({ ok: false, error: error instanceof Error ? error.message : "TraceLens request failed" }));
   return true;
 });

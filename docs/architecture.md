@@ -22,7 +22,9 @@ served from the same loopback process.
 3. The observer shows the indicator and emits only whitelisted event shapes.
 4. The service worker confirms the sender tab ID before accepting any event.
 5. A screenshot is considered on page ready, meaningful button click, or manual
-   request. Automatic capture is limited to once per 10 seconds and 50 per session.
+   request from either Snapshot control. Automatic capture is limited to once per
+   10 seconds. Manual requests bypass that timer, while every route shares the
+   50-capture session limit and the same safety pipeline.
 6. The worker verifies that the monitored tab is active and asks the page's
    sensitive capture guard before calling `captureVisibleTab`.
 7. The JPEG/PNG and strict metadata are uploaded as multipart data.

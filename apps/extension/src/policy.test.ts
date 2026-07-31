@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MonitoringState } from "./messages";
-import { automaticCaptureBlockReason, isMessageFromMonitoredTab } from "./policy";
+import { automaticCaptureBlockReason, isMessageFromMonitoredTab, manualCaptureBlockReason } from "./policy";
 
 const state: MonitoringState = {
   mode: "recording",
@@ -23,5 +23,10 @@ describe("monitoring policy", () => {
     expect(automaticCaptureBlockReason(state, 5_000)).toBe("rate_limit");
     expect(automaticCaptureBlockReason(state, 12_000)).toBeNull();
     expect(automaticCaptureBlockReason({ ...state, captureCount: 50 }, 12_000)).toBe("capture_limit");
+  });
+
+  it("lets manual snapshots bypass the automatic timer but not the session cap", () => {
+    expect(manualCaptureBlockReason(state)).toBeNull();
+    expect(manualCaptureBlockReason({ ...state, captureCount: 50 })).toBe("capture_limit");
   });
 });

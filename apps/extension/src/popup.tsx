@@ -1,13 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { ExtensionMessage, PopupStatus } from "./messages";
+import type { ExtensionMessage, ExtensionReply, PopupStatus } from "./messages";
 import "./styles.css";
-
-interface Reply {
-  ok: boolean;
-  status?: PopupStatus;
-  error?: string;
-}
 
 function App() {
   const [status, setStatus] = useState<PopupStatus | null>(null);
@@ -18,7 +12,7 @@ function App() {
   async function refresh() {
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     setTab(activeTab ?? null);
-    const reply = (await chrome.runtime.sendMessage({ type: "GET_STATUS" } satisfies ExtensionMessage)) as Reply;
+    const reply = (await chrome.runtime.sendMessage({ type: "GET_STATUS" } satisfies ExtensionMessage)) as ExtensionReply;
     if (reply.ok && reply.status) setStatus(reply.status);
   }
 
@@ -30,7 +24,7 @@ function App() {
     setBusy(true);
     setError(null);
     try {
-      const reply = (await chrome.runtime.sendMessage(message)) as Reply;
+      const reply = (await chrome.runtime.sendMessage(message)) as ExtensionReply;
       if (!reply.ok) throw new Error(reply.error ?? "Request failed");
       if (reply.status) setStatus(reply.status);
     } catch (cause) {
@@ -66,8 +60,8 @@ function App() {
         {monitoring?.mode === "idle" && <button className="primary" disabled={busy || !canUseTab || status?.backend !== "ready"} onClick={() => canUseTab && act({ type: "START", tabId: tab.id!, windowId: tab.windowId, url: tab.url! })}>Start on this tab</button>}
         {monitoring?.mode === "recording" && <button disabled={busy} onClick={() => act(tab?.url ? { type: "PAUSE", url: tab.url } : { type: "PAUSE" })}>Pause</button>}
         {monitoring?.mode?.startsWith("paused") && <button className="primary" disabled={busy || !canUseTab || !isSelectedTab} onClick={() => canUseTab && act({ type: "RESUME", tabId: tab.id!, windowId: tab.windowId, url: tab.url! })}>Resume on this tab</button>}
-        {monitoring?.mode !== "idle" && <button disabled={busy || !isSelectedTab || !tab?.url} onClick={() => tab?.url && act({ type: "MANUAL_CAPTURE", url: tab.url })}>Take snapshot</button>}
-        {monitoring?.mode !== "idle" && <button className="danger" disabled={busy} onClick={() => act({ type: "STOP" })}>Stop session</button>}
+        {monitoring && monitoring.mode !== "idle" && <button disabled={busy || monitoring.mode !== "recording" || !isSelectedTab || !tab?.url} onClick={() => tab?.url && act({ type: "MANUAL_CAPTURE", url: tab.url })}>Take snapshot</button>}
+        {monitoring && monitoring.mode !== "idle" && <button className="danger" disabled={busy} onClick={() => act({ type: "STOP" })}>Stop session</button>}
         <button className="quiet" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") })}>Open dashboard</button>
       </div>
       <footer>Only the tab you explicitly start is monitored.</footer>
