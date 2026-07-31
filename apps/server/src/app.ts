@@ -8,6 +8,7 @@ import {
   FinishSessionInputSchema,
 } from "@tracelens/contracts";
 import { TraceLensStore } from "./store.js";
+import type { AnalysisService } from "./ai.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -15,7 +16,7 @@ const upload = multer({
   fileFilter: (_request, file, callback) => callback(null, file.mimetype === "image/jpeg" || file.mimetype === "image/png"),
 });
 
-export function createApp(store: TraceLensStore) {
+export function createApp(store: TraceLensStore, analysis?: AnalysisService) {
   const app = express();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb", type: "application/json" }));
@@ -32,7 +33,12 @@ export function createApp(store: TraceLensStore) {
   });
 
   app.get("/api/health", (_request, response) => {
-    response.json({ ok: true, database: "ready", ai: "unavailable", version: "0.1.0" });
+    response.json({
+      ok: true,
+      database: "ready",
+      ai: analysis?.getStatus() ?? { state: "unavailable", modelId: null, message: "Local analyzer is not configured." },
+      version: "0.1.0",
+    });
   });
 
   app.post("/api/sessions", (request, response) => {
@@ -66,8 +72,9 @@ export function createApp(store: TraceLensStore) {
       parsed.data,
       { bytes: request.file.buffer, mimeType: request.file.mimetype },
       sha256,
-      "unavailable",
+      analysis ? "queued" : "unavailable",
     );
+    if (capture && analysis) analysis.enqueue(capture.id);
     return capture ? response.status(202).json(capture) : response.status(404).json({ error: "Active session not found" });
   });
 
@@ -92,6 +99,13 @@ export function createApp(store: TraceLensStore) {
     response.setHeader("Content-Type", image.mimeType);
     response.setHeader("Cache-Control", "private, max-age=300");
     return response.send(image.bytes);
+  });
+
+  app.post("/api/captures/:id/retry", (request, response) => {
+    if (!analysis) return response.status(503).json({ error: "Local analyzer is not configured" });
+    return analysis.retry(String(request.params.id))
+      ? response.status(202).json({ status: "queued" })
+      : response.status(404).json({ error: "Capture not found" });
   });
 
   app.delete("/api/sessions/:id", (request, response) =>

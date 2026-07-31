@@ -17,6 +17,7 @@
     "test": "npm run test --workspaces --if-present",
     "verify": "npm run typecheck && npm test && npm run build",
     "start": "npm run start --workspace @tracelens/server",
-    "dev": "npm run dev --workspace @tracelens/server"
+    "dev": "npm run dev --workspace @tracelens/server",
+    "model:prepare": "npm run model:prepare --workspace @tracelens/server"
   }
 }
