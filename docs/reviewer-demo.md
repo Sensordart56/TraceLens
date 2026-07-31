@@ -17,7 +17,9 @@ grants only the exact loopback host used by the server.
 
 1. Open `http://127.0.0.1:4318/demo/`.
 2. Open TraceLens, review the disclosure, and choose **Start on this tab**.
-3. Visit **Research** and scroll beyond 50%.
+3. If the indicator covers a page control, drag its status label to a clear spot;
+   its position follows this tab for the rest of the session. Visit **Research**
+   and scroll beyond 50%.
 4. Use **Snapshot** in the top-right recording indicator.
 5. Visit **Shop**, click one “Save for later” button, and take another in-page
    snapshot.
