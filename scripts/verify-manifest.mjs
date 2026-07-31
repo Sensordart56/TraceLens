@@ -21,4 +21,7 @@ for (const file of ["service-worker.js", "content-script.js", "popup.html", "das
   await access(new URL(file, extensionDirectory));
 }
 
+const contentScript = await readFile(new URL("content-script.js", extensionDirectory), "utf8");
+assert(!/^\s*import\b/m.test(contentScript), "Programmatically injected content script must be a self-contained classic script");
+
 console.log("Verified Manifest V3 permissions and required extension bundles.");

@@ -1,5 +1,6 @@
-import type { ExtensionMessage, ExtensionReply } from "./messages";
-import { eventCameFromOverlay, snapshotFeedback } from "./content-policy";
+import type { ExtensionMessage, ExtensionReply, OverlayPosition } from "./messages";
+import { eventCameFromOverlay, overlayControlStateForMode, snapshotFeedback } from "./content-policy";
+import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position";
 
 (() => {
   type TraceLensController = { activate: () => void };
@@ -22,23 +23,55 @@ import { eventCameFromOverlay, snapshotFeedback } from "./content-policy";
         max-width: calc(100vw - 24px); white-space: nowrap;
         padding: 8px 10px; border-radius: 999px; background: #151a24; color: #fff; border: 1px solid #4b5567;
         box-shadow: 0 8px 24px rgba(0,0,0,.28); font: 600 12px/1.2 system-ui, sans-serif; }
+      .status { display: flex; gap: 6px; align-items: center; cursor: grab; touch-action: none; user-select: none; }
+      .status.dragging { cursor: grabbing; }
       .dot { width: 8px; height: 8px; border-radius: 50%; background: #ff5c5c; box-shadow: 0 0 0 3px rgba(255,92,92,.2); }
       button { all: unset; cursor: pointer; border-radius: 999px; padding: 4px 8px; background: #2a3242; color: white; }
       button:hover { background: #39455c; }
       button:disabled { cursor: default; opacity: .5; }
       @media (max-width: 480px) { #label { display: none; } }
     </style>
-    <div class="bar"><span class="dot"></span><span id="label">TraceLens recording</span><button id="pause">Pause</button><button id="snapshot">Snapshot</button><button id="stop">Stop</button></div>
+    <div class="bar"><div class="status" id="drag-handle" title="Drag TraceLens controls"><span class="dot"></span><span id="label">TraceLens recording</span></div><button id="pause">Pause</button><button id="snapshot">Snapshot</button><button id="stop">Stop</button></div>
   `;
   document.documentElement.appendChild(root);
 
   let active = false;
   let snapshotBusy = false;
   let snapshotResetTimer: number | undefined;
+  let overlayPosition: OverlayPosition | null = null;
+  let resizeQueued = false;
+  let dragState: { pointerId: number; pointerX: number; pointerY: number; overlayX: number; overlayY: number } | null = null;
+  const bar = shadow.querySelector<HTMLDivElement>(".bar");
+  const dragHandle = shadow.querySelector<HTMLDivElement>("#drag-handle");
   const pauseButton = shadow.querySelector<HTMLButtonElement>("#pause");
   const snapshotButton = shadow.querySelector<HTMLButtonElement>("#snapshot");
   const stopButton = shadow.querySelector<HTMLButtonElement>("#stop");
   const send = (message: ExtensionMessage): Promise<ExtensionReply | undefined> => chrome.runtime.sendMessage(message).catch(() => undefined);
+
+  const resetOverlayPosition = () => {
+    overlayPosition = null;
+    if (!bar) return;
+    bar.style.removeProperty("left");
+    bar.style.removeProperty("bottom");
+    bar.style.right = "12px";
+    bar.style.top = "12px";
+  };
+
+  const placeOverlay = (requested: OverlayPosition, persist: boolean) => {
+    if (!bar || !root.isConnected) return;
+    const bounds = bar.getBoundingClientRect();
+    const next = clampOverlayPosition(
+      requested,
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: bounds.width, height: bounds.height },
+    );
+    overlayPosition = next;
+    bar.style.left = `${next.x}px`;
+    bar.style.top = `${next.y}px`;
+    bar.style.right = "auto";
+    bar.style.bottom = "auto";
+    if (persist) void send({ type: "OVERLAY_POSITION", position: next });
+  };
 
   const resetSnapshotControl = () => {
     snapshotBusy = false;
@@ -59,18 +92,25 @@ import { eventCameFromOverlay, snapshotFeedback } from "./content-policy";
 
   const activate = () => {
     active = true;
-    if (!root.isConnected) document.documentElement.appendChild(root);
+    if (!root.isConnected) {
+      resetOverlayPosition();
+      document.documentElement.appendChild(root);
+    }
     const label = shadow.querySelector("#label");
     if (label) label.textContent = "TraceLens recording";
     if (pauseButton) pauseButton.textContent = "Pause";
     resetSnapshotControl();
-    void send({ type: "CONTENT_READY", url: location.href });
+    void send({ type: "CONTENT_READY", url: location.href }).then((reply) => {
+      const storedPosition = reply?.status?.monitoring.overlayPosition ?? null;
+      if (storedPosition) placeOverlay(storedPosition, false);
+      else resetOverlayPosition();
+    });
   };
   scope.__traceLensController = { activate };
 
   pauseButton?.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (active) void send({ type: "PAUSE", url: location.href });
+    void send(active ? { type: "PAUSE", url: location.href } : { type: "RESUME_FROM_OVERLAY", url: location.href });
   });
   snapshotButton?.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -90,7 +130,54 @@ import { eventCameFromOverlay, snapshotFeedback } from "./content-policy";
   });
   stopButton?.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (active) void send({ type: "STOP" });
+    void send({ type: "STOP" });
+  });
+
+  dragHandle?.addEventListener("pointerdown", (event) => {
+    if (!bar || !shouldStartOverlayDrag({ button: event.button, isPrimary: event.isPrimary, fromHandle: event.currentTarget === dragHandle })) return;
+    const bounds = bar.getBoundingClientRect();
+    overlayPosition = { x: bounds.left, y: bounds.top };
+    dragState = { pointerId: event.pointerId, pointerX: event.clientX, pointerY: event.clientY, overlayX: bounds.left, overlayY: bounds.top };
+    dragHandle.setPointerCapture(event.pointerId);
+    dragHandle.classList.add("dragging");
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  dragHandle?.addEventListener("pointermove", (event) => {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    placeOverlay({
+      x: dragState.overlayX + event.clientX - dragState.pointerX,
+      y: dragState.overlayY + event.clientY - dragState.pointerY,
+    }, false);
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  const finishDrag = (event: PointerEvent) => {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    if (dragHandle?.hasPointerCapture(event.pointerId)) dragHandle.releasePointerCapture(event.pointerId);
+    dragHandle?.classList.remove("dragging");
+    dragState = null;
+    if (overlayPosition) void send({ type: "OVERLAY_POSITION", position: overlayPosition });
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  dragHandle?.addEventListener("pointerup", finishDrag);
+  dragHandle?.addEventListener("pointercancel", finishDrag);
+
+  window.addEventListener("resize", () => {
+    if (!overlayPosition || resizeQueued || !root.isConnected) return;
+    resizeQueued = true;
+    window.queueMicrotask(() => {
+      resizeQueued = false;
+      if (!overlayPosition) return;
+      const previous = overlayPosition;
+      placeOverlay(previous, false);
+      if (overlayPosition && (overlayPosition.x !== previous.x || overlayPosition.y !== previous.y)) {
+        void send({ type: "OVERLAY_POSITION", position: overlayPosition });
+      }
+    });
   });
 
   const milestones = new Set<number>();
@@ -151,10 +238,11 @@ import { eventCameFromOverlay, snapshotFeedback } from "./content-policy";
       return false;
     }
     if (message?.type === "SET_STATUS") {
-      active = !message.paused;
+      const controls = overlayControlStateForMode(message.mode);
+      active = controls.snapshotEnabled;
       const label = shadow.querySelector("#label");
       if (label) label.textContent = message.label;
-      if (pauseButton) pauseButton.textContent = message.paused ? "Resume in popup" : "Pause";
+      if (pauseButton) pauseButton.textContent = controls.action === "resume" ? "Resume" : "Pause";
       resetSnapshotControl();
       return false;
     }

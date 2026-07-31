@@ -12,7 +12,8 @@ continuous video are collected.
 ## What the MVP demonstrates
 
 - Manifest V3 extension with explicit Start, Pause, Resume, Snapshot, and Stop.
-- An in-page Snapshot control beside Pause and Stop while a session is active.
+- A draggable in-page status handle with Pause/Resume, Snapshot, and Stop while
+  a session is active. Its position lasts only for that recording session.
 - A persistent `REC` badge and in-page monitoring indicator.
 - Page views, generic link/button clicks, scroll milestones, and tab visibility.
 - Event-driven screenshots with a sensitive capture guard and strict throttling.

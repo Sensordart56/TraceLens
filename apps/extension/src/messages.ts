@@ -1,5 +1,10 @@
 export type MonitoringMode = "idle" | "recording" | "paused_user" | "paused_permission" | "paused_backend";
 
+export interface OverlayPosition {
+  x: number;
+  y: number;
+}
+
 export interface MonitoringState {
   mode: MonitoringMode;
   sessionId: string | null;
@@ -8,6 +13,7 @@ export interface MonitoringState {
   origin: string | null;
   captureCount: number;
   lastCaptureAt: number;
+  overlayPosition: OverlayPosition | null;
 }
 
 export interface PopupStatus {
@@ -41,7 +47,9 @@ export type ExtensionMessage =
   | { type: "START"; tabId: number; windowId: number; url: string }
   | { type: "PAUSE"; url?: string }
   | { type: "RESUME"; tabId: number; windowId: number; url: string }
+  | { type: "RESUME_FROM_OVERLAY"; url: string }
   | { type: "STOP" }
+  | { type: "OVERLAY_POSITION"; position: OverlayPosition }
   | { type: "MANUAL_CAPTURE"; url: string }
   | { type: "CAPTURE_REQUEST"; url: string; trigger: "meaningful_click" | "manual" }
   | { type: "CONTENT_READY"; url: string }
