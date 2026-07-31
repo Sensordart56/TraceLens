@@ -19,8 +19,10 @@
     "@huggingface/transformers": "^4.2.0",
     "@img/colour": "^1.0.0",
     "@tracelens/contracts": "0.1.0",
+    "adm-zip": "^0.5.16",
     "detect-libc": "^2.1.2",
     "express": "^5.1.0",
+    "global-agent": "^3.0.0",
     "multer": "^2.0.2"
   },
   "optionalDependencies": {
