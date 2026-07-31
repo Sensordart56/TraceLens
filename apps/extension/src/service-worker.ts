@@ -1,7 +1,7 @@
 import { sanitizePageUrl } from "@tracelens/contracts";
 import type { ActivityEventInput, CaptureMetadata, SessionSummary } from "@tracelens/contracts";
 import { captureDataUrlToBlob } from "./capture-data";
-import type { CaptureResult, CaptureSkipReason, ExtensionMessage, MonitoringState, PopupStatus } from "./messages";
+import type { CaptureResult, CaptureSkipReason, ExtensionMessage, MonitoringMode, MonitoringState, PopupStatus } from "./messages";
 import { automaticCaptureBlockReason, isMessageFromMonitoredTab, manualCaptureBlockReason, stateWithOverlayPosition } from "./policy";
 
 const API_BASE = "http://127.0.0.1:4318/api";
@@ -58,6 +58,15 @@ async function injectContent(tabId: number): Promise<void> {
   await chrome.scripting.executeScript({ target: { tabId }, files: ["content-script.js"] });
 }
 
+async function setContentStatus(tabId: number, label: string, mode: MonitoringMode): Promise<boolean> {
+  try {
+    const reply = await chrome.tabs.sendMessage(tabId, { type: "SET_STATUS", label, mode }) as { ready?: boolean } | undefined;
+    return reply?.ready === true;
+  } catch {
+    return false;
+  }
+}
+
 async function postEvent(state: MonitoringState, event: ActivityEventInput): Promise<boolean> {
   if (!state.sessionId) return false;
   try {
@@ -87,7 +96,7 @@ async function markPausedForBackend(state: MonitoringState): Promise<void> {
   await setState(next);
   await setBadge(next);
   if (next.tabId !== null) {
-    await chrome.tabs.sendMessage(next.tabId, { type: "SET_STATUS", label: "TraceLens paused: backend offline", mode: next.mode }).catch(() => undefined);
+    await setContentStatus(next.tabId, "TraceLens paused: backend offline", next.mode);
   }
 }
 
@@ -200,7 +209,7 @@ async function pause(rawUrl?: string): Promise<void> {
   const next = { ...state, mode: "paused_user" as const };
   await setState(next);
   await setBadge(next);
-  if (next.tabId !== null) await chrome.tabs.sendMessage(next.tabId, { type: "SET_STATUS", label: "TraceLens paused", mode: next.mode }).catch(() => undefined);
+  if (next.tabId !== null) await setContentStatus(next.tabId, "TraceLens paused", next.mode);
 }
 
 async function resume(message: Extract<ExtensionMessage, { type: "RESUME" }>): Promise<void> {
@@ -211,8 +220,15 @@ async function resume(message: Extract<ExtensionMessage, { type: "RESUME" }>): P
   if (!(await backendReady())) throw new Error("The local TraceLens server is offline.");
   const next = { ...state, mode: "recording" as const, windowId: message.windowId, origin: page.origin };
   await setState(next);
+  await setBadge(next);
   try {
-    await injectContent(message.tabId);
+    const contentReady = await setContentStatus(message.tabId, "TraceLens recording", next.mode);
+    if (!contentReady) {
+      await injectContent(message.tabId);
+      if (!(await setContentStatus(message.tabId, "TraceLens recording", next.mode))) {
+        throw new Error("TraceLens could not update the monitored page.");
+      }
+    }
   } catch {
     const paused = { ...next, mode: "paused_permission" as const };
     await setState(paused);
@@ -220,8 +236,6 @@ async function resume(message: Extract<ExtensionMessage, { type: "RESUME" }>): P
     throw new Error("Chrome did not grant access to this page.");
   }
   await postEvent(next, { kind: "monitoring_resumed", page, metadata: { reason: state.mode === "paused_permission" ? "permission" : "user" } });
-  await setBadge(next);
-  await chrome.tabs.sendMessage(message.tabId, { type: "SET_STATUS", label: "TraceLens recording", mode: next.mode }).catch(() => undefined);
 }
 
 async function stop(status: "completed" | "interrupted" = "completed"): Promise<void> {
