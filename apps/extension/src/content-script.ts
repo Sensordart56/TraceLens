@@ -169,7 +169,7 @@ import { clampOverlayPosition, shouldStartOverlayDrag } from "./overlay-position
   window.addEventListener("resize", () => {
     if (!overlayPosition || resizeQueued || !root.isConnected) return;
     resizeQueued = true;
-    window.requestAnimationFrame(() => {
+    window.queueMicrotask(() => {
       resizeQueued = false;
       if (!overlayPosition) return;
       const previous = overlayPosition;
