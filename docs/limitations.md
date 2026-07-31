@@ -15,14 +15,14 @@
   Git. Without them, all non-AI functionality remains available.
 - `node:sqlite` may print an experimental-feature warning on Node 22. The pinned
   runtime and tests cover the APIs used by this MVP.
-- As of this submission, `npm audit --omit=dev` reports the current Sharp advisory
-  inherited through Transformers.js (`GHSA-f88m-g3jw-g9cj`). The upstream package
-  pins Sharp 0.34.x. Risk is reduced by the loopback boundary, Chrome-generated
-  JPEG/PNG inputs, strict MIME checks, and a 5 MB limit, but this dependency must
-  be upgraded before treating the server as a production service.
-- The explicit `@img/colour` and `detect-libc` dependencies, plus optional Windows
-  Sharp runtime package, work around npm 10 omitting Sharp's declared support
-  packages in the tested Windows workspace. Other platforms use Sharp's normal
-  platform-specific optional dependency resolution.
+- As of this submission, `npm audit --omit=dev` reports advisories inherited
+  through Transformers.js for Sharp (`GHSA-f88m-g3jw-g9cj`) and ONNX Runtime's
+  install-time ZIP helper (`GHSA-xcpc-8h2w-3j85`). Risk is reduced by the loopback
+  boundary, Chrome-generated JPEG/PNG inputs, strict MIME checks, and a 5 MB limit,
+  but these dependencies must be upgraded before treating the server as production.
+- The explicit `@img/colour`, `detect-libc`, `global-agent`, and `adm-zip`
+  dependencies, plus optional Windows Sharp runtime package, work around npm 10
+  omitting transitive install/runtime helpers in the tested Windows workspace.
+  Other platforms use Sharp's normal platform-specific optional dependency.
 - There is no authentication, encryption at rest, multi-user isolation, cloud
   synchronization, Web Store packaging, or production deployment.
