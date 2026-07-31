@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.trace-lens/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.local
+playwright-report/
+test-results/
+*.log
+.DS_Store
+Thumbs.db
