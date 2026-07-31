@@ -121,3 +121,18 @@ export interface SessionDetail extends SessionSummary {
   events: EventRecord[];
   captures: CaptureRecord[];
 }
+
+export function sanitizePageUrl(rawUrl: string): PageContext | null {
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    const depth = url.pathname.split("/").filter(Boolean).length;
+    const visibleDepth = Math.min(depth, 8);
+    return {
+      origin: url.origin,
+      routePattern: visibleDepth === 0 ? "/" : `/${Array.from({ length: visibleDepth }, () => ":segment").join("/")}`,
+    };
+  } catch {
+    return null;
+  }
+}
