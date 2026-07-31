@@ -1,6 +1,12 @@
 (() => {
+  type TraceLensController = { activate: () => void };
+  const scope = globalThis as typeof globalThis & { __traceLensController?: TraceLensController };
+  if (scope.__traceLensController) {
+    scope.__traceLensController.activate();
+    return;
+  }
+
   const marker = "data-tracelens-installed";
-  if (document.documentElement.hasAttribute(marker)) return;
   document.documentElement.setAttribute(marker, "true");
 
   const root = document.createElement("div");
@@ -20,29 +26,37 @@
   `;
   document.documentElement.appendChild(root);
 
+  let active = false;
+  const send = (message: Record<string, unknown>) => chrome.runtime.sendMessage(message).catch(() => undefined);
+  const activate = () => {
+    active = true;
+    if (!root.isConnected) document.documentElement.appendChild(root);
+    const label = shadow.querySelector("#label");
+    if (label) label.textContent = "TraceLens recording";
+    if (pauseButton) pauseButton.textContent = "Pause";
+    send({ type: "CONTENT_READY", url: location.href });
+  };
+  scope.__traceLensController = { activate };
+
   const pauseButton = shadow.querySelector<HTMLButtonElement>("#pause");
   const stopButton = shadow.querySelector<HTMLButtonElement>("#stop");
-  pauseButton?.addEventListener("click", () => chrome.runtime.sendMessage({ type: "PAUSE", url: location.href }));
-  stopButton?.addEventListener("click", () => chrome.runtime.sendMessage({ type: "STOP" }));
+  pauseButton?.addEventListener("click", () => active && chrome.runtime.sendMessage({ type: "PAUSE", url: location.href }));
+  stopButton?.addEventListener("click", () => active && chrome.runtime.sendMessage({ type: "STOP" }));
 
   const milestones = new Set<number>();
-  const send = (message: Record<string, unknown>) => chrome.runtime.sendMessage(message).catch(() => undefined);
-
-  send({ type: "CONTENT_READY", url: location.href });
 
   document.addEventListener(
     "click",
     (event) => {
+      if (!active) return;
       const target = event.target instanceof Element ? event.target : null;
       if (!target || target.closest("[data-tracelens-root]")) return;
       if (target.closest("input, textarea, select, option, label, form, [contenteditable]:not([contenteditable='false'])")) return;
       const link = target.closest("a[href]");
       const button = target.closest("button, [role='button'], [role='tab'], summary");
       if (!link && !button) return;
-      window.setTimeout(
-        () => send({ type: "ACTIVITY", kind: link ? "link_click" : "button_click", url: location.href, capture: true }),
-        650,
-      );
+      send({ type: "ACTIVITY", kind: link ? "link_click" : "button_click", url: location.href });
+      if (button) window.setTimeout(() => active && send({ type: "CAPTURE_REQUEST", trigger: "meaningful_click", url: location.href }), 650);
     },
     true,
   );
@@ -51,6 +65,7 @@
   document.addEventListener(
     "scroll",
     () => {
+      if (!active) return;
       if (scrollQueued) return;
       scrollQueued = true;
       window.requestAnimationFrame(() => {
@@ -69,14 +84,16 @@
   );
 
   document.addEventListener("visibilitychange", () => {
+    if (!active) return;
     send({ type: "ACTIVITY", kind: document.hidden ? "tab_hidden" : "tab_visible", url: location.href });
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "SENSITIVE_CHECK") {
+      if (!active) { sendResponse({ safe: false }); return false; }
       const hasPassword = Boolean(document.querySelector("input[type='password']"));
-      const active = document.activeElement;
-      const focusedEditable = active instanceof Element && Boolean(active.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
+      const focusedElement = document.activeElement;
+      const focusedEditable = focusedElement instanceof Element && Boolean(focusedElement.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
       const nonEmptyControl = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type='hidden']):not([type='button']):not([type='submit']):not([type='checkbox']):not([type='radio']), textarea")]
         .some((control) => control.value.length > 0);
       const hasEditableRegion = Boolean(document.querySelector("[contenteditable]:not([contenteditable='false'])"));
@@ -84,11 +101,19 @@
       return false;
     }
     if (message?.type === "SET_STATUS") {
+      active = !message.paused;
       const label = shadow.querySelector("#label");
       if (label) label.textContent = message.label;
       if (pauseButton) pauseButton.textContent = message.paused ? "Resume in popup" : "Pause";
       return false;
     }
+    if (message?.type === "DEACTIVATE") {
+      active = false;
+      root.remove();
+      return false;
+    }
     return false;
   });
+
+  activate();
 })();

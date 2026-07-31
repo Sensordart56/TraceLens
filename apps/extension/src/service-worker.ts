@@ -210,6 +210,7 @@ async function resume(message: Extract<ExtensionMessage, { type: "RESUME" }>): P
   }
   await postEvent(next, { kind: "monitoring_resumed", page, metadata: { reason: state.mode === "paused_permission" ? "permission" : "user" } });
   await setBadge(next);
+  await chrome.tabs.sendMessage(message.tabId, { type: "SET_STATUS", label: "TraceLens recording", paused: false }).catch(() => undefined);
 }
 
 async function stop(status: "completed" | "interrupted" = "completed"): Promise<void> {
@@ -223,7 +224,7 @@ async function stop(status: "completed" | "interrupted" = "completed"): Promise<
   }
   await setState({ ...IDLE_STATE });
   await clearBadge(state.tabId);
-  if (state.tabId !== null) await chrome.tabs.sendMessage(state.tabId, { type: "SET_STATUS", label: "TraceLens stopped", paused: true }).catch(() => undefined);
+  if (state.tabId !== null) await chrome.tabs.sendMessage(state.tabId, { type: "DEACTIVATE" }).catch(() => undefined);
 }
 
 async function status(): Promise<PopupStatus> {
@@ -251,6 +252,13 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
       await capture(state, message.url, "manual");
       return status();
     }
+    case "CAPTURE_REQUEST": {
+      const state = await getState();
+      if (state.mode === "recording" && isMessageFromMonitoredTab(state, sender.tab?.id)) {
+        await capture(state, message.url, message.trigger);
+      }
+      return status();
+    }
     case "CONTENT_READY": {
       const state = await getState();
       if (state.mode !== "recording" || !isMessageFromMonitoredTab(state, sender.tab?.id)) return status();
@@ -266,7 +274,6 @@ async function handleMessage(message: ExtensionMessage, sender: chrome.runtime.M
       if (state.mode !== "recording" || !isMessageFromMonitoredTab(state, sender.tab?.id)) return status();
       const event = eventFor(message);
       if (event && !(await postEvent(state, event))) await markPausedForBackend(state);
-      else if (event && message.capture) await capture(state, message.url, "meaningful_click");
       return status();
     }
   }
