@@ -12,3 +12,7 @@ export function automaticCaptureBlockReason(state: MonitoringState, now: number)
   if (now - state.lastCaptureAt < AUTOMATIC_CAPTURE_INTERVAL_MS) return "rate_limit";
   return null;
 }
+
+export function manualCaptureBlockReason(state: MonitoringState): "capture_limit" | null {
+  return state.captureCount >= MAX_CAPTURES_PER_SESSION ? "capture_limit" : null;
+}
